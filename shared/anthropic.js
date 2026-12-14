@@ -12,11 +12,17 @@ const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
 // Haiku is enough for structured extraction and ~10x cheaper than Sonnet.
 const DEFAULT_MODEL = 'claude-haiku-5-5';
 
+/**
+ * `prompt` is a string; `content` is an array of content blocks (image,
+ * document, text) and wins when both are given. `signal` aborts the request.
+ */
 async function callClaude({
   system,
   prompt,
+  content,
   model = DEFAULT_MODEL,
   maxTokens = 4096,
+  signal,
 }) {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) throw new Error('ANTHROPIC_API_KEY is not configured');
@@ -32,8 +38,9 @@ async function callClaude({
       model,
       max_tokens: maxTokens,
       system,
-      messages: [{ role: 'user', content: prompt }],
+      messages: [{ role: 'user', content: content ?? prompt }],
     }),
+    signal,
   });
 
   if (!res.ok) {
@@ -48,7 +55,7 @@ async function callClaude({
     .join('\n')
     .trim();
 
-  return { text, usage: data.usage };
+  return { text, usage: data.usage, stopReason: data.stop_reason };
 }
 
 /**

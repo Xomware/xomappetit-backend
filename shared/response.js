@@ -15,5 +15,7 @@ const forbidden = (msg) => ({ statusCode: 403, headers, body: JSON.stringify({ e
 const notFound = (msg) => ({ statusCode: 404, headers, body: JSON.stringify({ error: msg || 'Not found' }) });
 const conflict = (msg) => ({ statusCode: 409, headers, body: JSON.stringify({ error: msg || 'Conflict' }) });
 const serverError = (msg) => ({ statusCode: 500, headers, body: JSON.stringify({ error: msg || 'Internal server error' }) });
+const badGateway = (msg) => ({ statusCode: 502, headers, body: JSON.stringify({ error: msg || 'Bad gateway' }) });
+const gatewayTimeout = (msg) => ({ statusCode: 504, headers, body: JSON.stringify({ error: msg || 'Timed out' }) });
 
-module.exports = { ok, created, noContent, badRequest, forbidden, notFound, conflict, serverError, headers };
+module.exports = { ok, created, noContent, badRequest, forbidden, notFound, conflict, serverError, badGateway, gatewayTimeout, headers };
