@@ -9,7 +9,7 @@ routes below are unchanged. Built with AWS Lambda, API Gateway, and DynamoDB.
 ## Architecture
 
 - **Runtime:** Node.js 20.x (CommonJS)
-- **Database:** DynamoDB — 13 tables prefixed `xomappetit-` (see [SCHEMA.md](./SCHEMA.md))
+- **Database:** DynamoDB — 17 tables prefixed `xomappetit-` (see [SCHEMA.md](./SCHEMA.md))
 - **Auth:** Cognito-issued JWT in `Authorization: Bearer <token>`, validated by
   API Gateway's `COGNITO_USER_POOLS` authorizer against the shared
   **xomware-users** pool. Every route requires auth.
@@ -34,7 +34,9 @@ these functions store only `userId`s.
 
 ```
 functions/                 # one dir per Lambda → one POST route
-  restaurants-*/index.js   # /restaurants/* (nearby, get, add)
+  restaurants-*/index.js   # /restaurants/* (nearby, get, add, mine)
+  dishes-add/index.js      # /dishes/add
+  visits-*/index.js        # /visits/* (log, edit, delete, list)
   recipes-*/index.js       # /recipes/* (create, get, list, list-public, search,
                            #   edit, delete, rate, like, comment-*, import-*, compute-macros)
   cooks-*/index.js         # /cooks/*   (log, get, list, edit, delete, comment-*)
@@ -58,6 +60,9 @@ shared/                    # shared helpers (pure logic + DynamoDB I/O)
   geohash.js               # geohash encode/neighbours + distance
   names.js                 # nameKey normalization + deterministic dish ids
   tiles.js                 # lazy restaurant loading from the tiles bucket
+  scores.js                # pure scoring math, 3-rater gate, visit visibility
+  rollups.js               # user-scores → scores recompute on every visit write
+  visits.js / dishes.js    # visit validation, dish dedupe
 scripts/
   build-tiles.py           # Overture places → geohash-5 tiles (monthly workflow)
   seed-starter-library.js  # seed a starter recipe library into the live tables
@@ -73,8 +78,22 @@ IDs accept either `id` or the resource-specific key (e.g. `recipeId`).
 | Route | Purpose | Key body fields | Success |
 |-------|---------|-----------------|---------|
 | `/nearby` | Restaurants in the 9 geohash-5 cells around a point, nearest first (≤200) | `lat`*, `lng`*, `q` (name contains) | `200` `{restaurants}` |
-| `/get` | One restaurant | `restaurantId`* | `200` `{restaurant, scores, dishes, myVisits, visibleVisits}` |
+| `/get` | One restaurant with my/friends/everyone scores, dishes, my visits, visits I can see | `restaurantId`* | `200` `{restaurant, scores, dishes, myVisits, visibleVisits}` |
 | `/add` | Add a restaurant missing from Overture (source `user`) | `name`*, `lat`*, `lng`*, `address`, `category` | `201` `{restaurant}` |
+| `/mine` | Places I've visited, by my mean | — | `200` `{restaurants: [{restaurant, me, visitCount, lastAt}]}` |
+
+### Dishes and visits — `/dishes/*`, `/visits/*`
+| Route | Purpose | Key body fields | Success |
+|-------|---------|-----------------|---------|
+| `/dishes/add` | Add dishes (exact-name dedupe returns the existing one) | `restaurantId`*, `names[]` or `name` + `description`, `price` | `200` `{dishes}` |
+| `/visits/log` | Log a visit | `restaurantId`*, `privacy`*, `ratings` (axes 1–10), `dishRatings` (`dishId` or `name`, `score`, `notes`), `notes`, `visitedAt` | `201` `{visit}` |
+| `/visits/edit` | Edit my visit; present fields replace stored ones | `visitId`* + any log field | `200` `{visit}` |
+| `/visits/delete` | Delete my visit | `visitId`* | `200` `{ok: true}` |
+| `/visits/list` | My visits, or another user's filtered by privacy + friendship | `userId` | `200` `{visits}` (each with `restaurant`) |
+
+Score shape everywhere: `{ mean, raters, bayes? }`. Friends and everyone
+scores return `mean: null` (and no `bayes`) below 3 raters; `me` is
+`{ mean, raters: 1 }` or `null`.
 
 `/nearby` loads any cell that is missing or from an older Overture release
 before answering (`shared/tiles.js`), so the first request in a new area is slower.

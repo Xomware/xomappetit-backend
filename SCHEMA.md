@@ -125,6 +125,55 @@ PK `gh5`. Attrs: `release`, `count`, `loadedAt`. A cell is (re)loaded from its
 tile when the row is missing or `release` differs from `tiles/latest.json`.
 Cells with no places still get a row with `count: 0`.
 
+### `dishes`
+| Attribute | Type | Key | Notes |
+|-----------|------|-----|-------|
+| dishId | String | **PK** | `d_` + first 20 hex of sha1(`restaurantId|nameKey`) — exact-name dedupe per restaurant |
+| restaurantId | String | | |
+| name / nameKey | String | | |
+| description | String | | optional |
+| price | Number | | optional |
+| createdByUserId | String | | |
+| createdAt | String | | ISO 8601 |
+
+**GSI `restaurant-index`** — PK `restaurantId`, SK `nameKey`. Dishes are always public.
+
+### `visits`
+| Attribute | Type | Key | Notes |
+|-----------|------|-----|-------|
+| visitId | String | **PK** | uuid |
+| userId | String | | owner |
+| restaurantId | String | | fixed after creation |
+| visitedAt | String | | ISO 8601 (caller-supplied or now) |
+| ratings | Map | | `{ food, service, speed, crowd, vibe, value }`, each integer 1–10 or null |
+| overall | Number\|null | | mean of the non-null axes |
+| notes | String | | ≤2000 |
+| privacy | String | | `public` \| `friends` \| `private` — who sees the visit, not whether it counts in scores |
+| dishRatings | List\<Map\> | | `{ dishId, name, score (1–10), notes }` |
+| createdAt / updatedAt | String | | ISO 8601 |
+
+**GSI `user-index`** — PK `userId`, SK `visitedAt`. **GSI `restaurant-index`** — PK `restaurantId`, SK `visitedAt`.
+
+### `user-scores`
+One user's rollup of their own visits to a restaurant or dish. PK `userId`, SK
+`targetKey` (`R#<restaurantId>` \| `D#<dishId>`). Attrs: `restaurantId`,
+`dishId` (dish rows), `mean` (null if no visit rated an axis), `count` (visits),
+`lastAt`, `axes` (restaurant rows: per-axis means), `updatedAt`.
+
+**GSI `target-index`** — PK `targetKey`, SK `userId`. Every rater of a target.
+
+### `scores`
+Global rollup per target over `user-scores`. PK `targetKey`. Attrs: `raters`,
+`mean` (mean of per-user means, so each user counts once), `bayes`
+(`(5 × 6.5 + n × mean) / (5 + n)`), `axes` (`{ <axis>: { raters, mean } }`,
+restaurants only), `restaurantId`, `dishId`, `updatedAt`.
+
+Every visit write, edit and delete re-derives the writer's `user-scores` rows for
+the restaurant and each touched dish, then the `scores` rows for those targets
+(`shared/rollups.js`). API responses withhold a friends or global `mean`/`bayes`
+below 3 raters, and an axis mean below 3 raters of that axis, so a private
+rating can't be read back out of a tiny average (`shared/scores.js`).
+
 ---
 
 ## Social engagement
