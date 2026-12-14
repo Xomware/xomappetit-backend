@@ -87,6 +87,46 @@ One row per (user, cook) — the join that answers "what has this user cooked?".
 
 ---
 
+## Dining
+
+Restaurants come from [Overture Maps Places](https://docs.overturemaps.org/guides/places/),
+built monthly into geohash-5 tiles by `scripts/build-tiles.py` and loaded into
+DynamoDB lazily by `shared/tiles.js`. See
+[docs/features/dining-pivot/PLAN.md](./docs/features/dining-pivot/PLAN.md).
+
+### Tiles bucket (`TILES_BUCKET`)
+| Key | Contents |
+|-----|----------|
+| `tiles/latest.json` | `{ "release": "<overture release>" }`, written last |
+| `tiles/<release>/index.json` | sorted list of every gh5 that has a tile |
+| `tiles/<release>/<gh5>.json` | `[{ id, name, category, address, city, region, postcode, website, phone, lat, lng }]` |
+
+### `restaurants`
+| Attribute | Type | Key | Notes |
+|-----------|------|-----|-------|
+| restaurantId | String | **PK** | `ov_<overtureId>` or `u_<uuid>` |
+| name / nameKey | String | | `nameKey` = lowercase, accents stripped, non-alphanumerics → single space (`shared/names.js`) |
+| category | String\|null | | Overture `basic_category`, or free text for user-added |
+| address / city / region / postcode | String\|null | | |
+| website / phone | String\|null | | |
+| lat / lng | Number | | |
+| gh5 | String | | geohash precision 5 (~4.9 × 4.9 km) |
+| source | String | | `overture` \| `user` |
+| release | String | | Overture release the row came from (overture rows only) |
+| createdByUserId | String | | user-added rows only |
+| createdAt / updatedAt | String | | ISO 8601 |
+
+**GSI `gh5-index`** — PK `gh5`. All restaurants in a cell. Overture rows whose
+`release` is older than the cell's are places that dropped out of the data;
+they are hidden from listings but kept so existing visits still resolve.
+
+### `cells`
+PK `gh5`. Attrs: `release`, `count`, `loadedAt`. A cell is (re)loaded from its
+tile when the row is missing or `release` differs from `tiles/latest.json`.
+Cells with no places still get a row with `count: 0`.
+
+---
+
 ## Social engagement
 
 ### `recipe-ratings`
