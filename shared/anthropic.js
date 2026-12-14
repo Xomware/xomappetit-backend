@@ -10,7 +10,7 @@
 
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
 // Haiku is enough for structured extraction and ~10x cheaper than Sonnet.
-const DEFAULT_MODEL = 'claude-haiku-4-5-20251001';
+const DEFAULT_MODEL = 'claude-haiku-5-5';
 
 async function callClaude({
   system,
