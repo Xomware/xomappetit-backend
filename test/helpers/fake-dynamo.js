@@ -1,7 +1,7 @@
 'use strict';
 
 // In-memory DynamoDB behind docClient.send, enough for handler tests:
-// Get/Put/Delete, Query on tables and GSIs (equality, begins_with, simple
+// Get/Put (with simple conditions)/Delete, Query on tables and GSIs (equality, begins_with, simple
 // equality filters), BatchGet, BatchWrite. Table and index keys mirror
 // SCHEMA.md.
 const SCHEMA = {
@@ -13,6 +13,8 @@ const SCHEMA = {
   scores: { key: ['targetKey'] },
   friendships: { key: ['userId', 'friendUserId'] },
   blocks: { key: ['userId', 'blockedUserId'] },
+  groups: { key: ['groupId'] },
+  'group-members': { key: ['userId', 'groupId'] },
 };
 
 const ENV = {
@@ -24,6 +26,8 @@ const ENV = {
   SCORES_TABLE_NAME: 'scores',
   FRIENDSHIPS_TABLE_NAME: 'friendships',
   BLOCKS_TABLE_NAME: 'blocks',
+  GROUPS_TABLE_NAME: 'groups',
+  GROUP_MEMBERS_TABLE_NAME: 'group-members',
 };
 
 function install(docClient) {
@@ -35,6 +39,8 @@ function install(docClient) {
   function matches(item, expr, names = {}, values = {}) {
     if (!expr) return true;
     return expr.split(/\s+AND\s+/i).every((clause) => {
+      const exists = clause.match(/attribute_(not_)?exists\((\w+)\)/);
+      if (exists) return (item[exists[2]] === undefined) === Boolean(exists[1]);
       const bw = clause.match(/begins_with\((\S+),\s*(:\w+)\)/);
       if (bw) return String(item[names[bw[1]] || bw[1]] ?? '').startsWith(values[bw[2]]);
       const eq = clause.match(/(\S+)\s*=\s*(:\w+)/);
@@ -52,7 +58,8 @@ function install(docClient) {
       }
       case 'PutCommand': {
         const key = id(i.TableName, i.Item);
-        if (i.ConditionExpression === 'attribute_not_exists(dishId)' && data[i.TableName].has(key)) {
+        const current = data[i.TableName].get(key) || {};
+        if (!matches(current, i.ConditionExpression, i.ExpressionAttributeNames, i.ExpressionAttributeValues)) {
           throw Object.assign(new Error('conditional'), { name: 'ConditionalCheckFailedException' });
         }
         data[i.TableName].set(key, clone(i.Item));
