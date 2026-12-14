@@ -174,6 +174,20 @@ the restaurant and each touched dish, then the `scores` rows for those targets
 `bayes` and rater count (returned as `raters: 0`) below 3 raters, and an axis mean below 3 raters of that axis, so a private
 rating can't be read back out of a tiny average (`shared/scores.js`).
 
+### `groups`
+| Attribute | Type | Key | Notes |
+|-----------|------|-----|-------|
+| groupId | String | **PK** | uuid |
+| name | String | | 1–60 chars |
+| ownerId | String | | |
+| memberIds | List\<String\> | | includes the owner, max 50; source of truth for membership |
+| version | Number | | bumped on every write; writes are conditional on it (`shared/groups.js`) |
+| createdAt / updatedAt | String | | ISO 8601 |
+
+### `group-members`
+PK `userId`, SK `groupId`. Attrs: `joinedAt`. Index of "my groups"; written
+after the group row, so readers check `memberIds` on the group.
+
 ---
 
 ## Social engagement
