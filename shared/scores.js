@@ -85,12 +85,12 @@ function aggregate(userRows) {
   return out;
 }
 
-// Public Score shape. Below MIN_RATERS both mean and bayes are withheld:
-// with C and m known, bayes alone gives a single rater's score back.
+// Public Score shape. Below MIN_RATERS everything is withheld: with C and m
+// known, bayes alone gives a single rater's score back, and a count of 1
+// reveals that someone (possibly a friend, privately) went there.
 function toScore(agg) {
-  const raters = agg?.raters || 0;
-  if (raters < MIN_RATERS || typeof agg.mean !== 'number') return { mean: null, raters };
-  return { mean: agg.mean, raters, bayes: agg.bayes };
+  if (!(agg?.raters >= MIN_RATERS) || typeof agg.mean !== 'number') return { mean: null, raters: 0 };
+  return { mean: agg.mean, raters: agg.raters, bayes: agg.bayes };
 }
 
 function axesScore(axes) {

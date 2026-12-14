@@ -92,8 +92,9 @@ IDs accept either `id` or the resource-specific key (e.g. `recipeId`).
 | `/visits/list` | My visits, or another user's filtered by privacy + friendship | `userId` | `200` `{visits}` (each with `restaurant`) |
 
 Score shape everywhere: `{ mean, raters, bayes? }`. Friends and everyone
-scores return `mean: null` (and no `bayes`) below 3 raters; `me` is
-`{ mean, raters: 1 }` or `null`.
+scores below 3 raters return `{ mean: null, raters: 0 }` (no `bayes`, no real
+count), so a private visit can't be read back; `me` is `{ mean, raters: 1 }`
+or `null`.
 
 `/nearby` loads any cell that is missing or from an older Overture release
 before answering (`shared/tiles.js`), so the first request in a new area is slower.
