@@ -1,13 +1,15 @@
 # Xom Appétit — Backend API
 
-Serverless backend for **Xom Appétit**, a social home-cooking tracker — recipes,
-logged cook sessions, multi-axis ratings, friends, a social feed, and AI recipe
-import. Built with AWS Lambda, API Gateway, and DynamoDB.
+Serverless backend for **Xom Appétit**. It is pivoting from home cooking to
+dining out: a restaurant directory from Overture Maps, logged visits with
+per-axis and per-dish ratings, and friends/global scores
+([plan](./docs/features/dining-pivot/PLAN.md)). The recipe, cook and social
+routes below are unchanged. Built with AWS Lambda, API Gateway, and DynamoDB.
 
 ## Architecture
 
 - **Runtime:** Node.js 20.x (CommonJS)
-- **Database:** DynamoDB — 11 tables prefixed `xomappetit-` (see [SCHEMA.md](./SCHEMA.md))
+- **Database:** DynamoDB — 13 tables prefixed `xomappetit-` (see [SCHEMA.md](./SCHEMA.md))
 - **Auth:** Cognito-issued JWT in `Authorization: Bearer <token>`, validated by
   API Gateway's `COGNITO_USER_POOLS` authorizer against the shared
   **xomware-users** pool. Every route requires auth.
@@ -19,7 +21,7 @@ import. Built with AWS Lambda, API Gateway, and DynamoDB.
 
 ## API style
 
-Flat verb-style routes under a service prefix (`/recipes/*`, `/cooks/*`,
+Flat verb-style routes under a service prefix (`/restaurants/*`, `/recipes/*`, `/cooks/*`,
 `/friends/*`, `/notifications/*`, `/blocks/*`, `/reports/*`). **All routes are
 `POST`** and resource IDs travel in the **request body**, not the path. This
 matches the shared `api-gateway-service` Terraform module used across Xomware apps.
@@ -32,6 +34,7 @@ these functions store only `userId`s.
 
 ```
 functions/                 # one dir per Lambda → one POST route
+  restaurants-*/index.js   # /restaurants/* (nearby, get, add)
   recipes-*/index.js       # /recipes/* (create, get, list, list-public, search,
                            #   edit, delete, rate, like, comment-*, import-*, compute-macros)
   cooks-*/index.js         # /cooks/*   (log, get, list, edit, delete, comment-*)
@@ -52,7 +55,11 @@ shared/                    # shared helpers (pure logic + DynamoDB I/O)
   recipe-jsonld.js         # schema.org/Recipe extraction from HTML (URL import)
   anthropic.js             # Claude API client
   blocks.js / friendships.js / notifications.js  # graph + messaging helpers
+  geohash.js               # geohash encode/neighbours + distance
+  names.js                 # nameKey normalization + deterministic dish ids
+  tiles.js                 # lazy restaurant loading from the tiles bucket
 scripts/
+  build-tiles.py           # Overture places → geohash-5 tiles (monthly workflow)
   seed-starter-library.js  # seed a starter recipe library into the live tables
 test/                      # node:test unit tests for the shared modules
 ```
@@ -61,6 +68,16 @@ test/                      # node:test unit tests for the shared modules
 
 All endpoints: `POST`, JSON body, `Authorization: Bearer <jwt>` required.
 IDs accept either `id` or the resource-specific key (e.g. `recipeId`).
+
+### Restaurants — `/restaurants/*`
+| Route | Purpose | Key body fields | Success |
+|-------|---------|-----------------|---------|
+| `/nearby` | Restaurants in the 9 geohash-5 cells around a point, nearest first (≤200) | `lat`*, `lng`*, `q` (name contains) | `200` `{restaurants}` |
+| `/get` | One restaurant | `restaurantId`* | `200` `{restaurant, scores, dishes, myVisits, visibleVisits}` |
+| `/add` | Add a restaurant missing from Overture (source `user`) | `name`*, `lat`*, `lng`*, `address`, `category` | `201` `{restaurant}` |
+
+`/nearby` loads any cell that is missing or from an older Overture release
+before answering (`shared/tiles.js`), so the first request in a new area is slower.
 
 ### Recipes — `/recipes/*`
 | Route | Purpose | Key body fields | Success |
@@ -154,6 +171,18 @@ COOK_PARTICIPANTS_TABLE_NAME=xomappetit-cook-participants \
 AUTHOR_USER_ID=<cognito-sub> \
 node scripts/seed-starter-library.js [--dry-run]
 ```
+
+### Rebuilding restaurant tiles
+
+`.github/workflows/build-tiles.yml` runs on the 3rd of each month and on
+dispatch. Locally, a dry run writes to a temp dir and uploads nothing:
+
+```bash
+pip install duckdb
+python scripts/build-tiles.py --bbox -81.0 35.0 -80.6 35.45 --out /tmp/tiles   # Charlotte only
+```
+
+Pass `--bucket <name>` (or set `TILES_BUCKET`) to upload.
 
 See [DEPLOYMENT.md](./DEPLOYMENT.md) for deploy details and [SCHEMA.md](./SCHEMA.md)
 for the full data model.
