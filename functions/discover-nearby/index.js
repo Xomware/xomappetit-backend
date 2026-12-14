@@ -63,10 +63,7 @@ async function friendsRanked(cells, friendIds, callerId, blockedIds) {
   );
   return restaurants
     .filter((r) => inArea.has(r.gh5))
-    .map((restaurant) => {
-      const score = toScore(aggregate(byRestaurant.get(restaurant.restaurantId) || []));
-      return { restaurant, score: score.mean === null ? { mean: null, raters: 0 } : score };
-    });
+    .map((restaurant) => ({ restaurant, score: toScore(aggregate(byRestaurant.get(restaurant.restaurantId) || [])) }));
 }
 
 /**
