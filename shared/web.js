@@ -14,44 +14,44 @@ function isValidUrl(s) {
   }
 }
 
-async function fetchWithLimit(url) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const res = await fetch(url, {
-      headers: {
-        'user-agent': USER_AGENT,
-        accept: 'text/html,application/xhtml+xml',
-        'accept-language': 'en-US,en;q=0.9',
-      },
-      redirect: 'follow',
-      signal: ctrl.signal,
-    });
-    if (!res.ok) {
-      throw new Error(`Fetch ${res.status} ${res.statusText}`);
+// GETs `url`, reading at most `maxBytes` of the body. Aborts with a
+// TimeoutError after `timeoutMs`, including while the body streams in.
+async function fetchLimited(url, { accept, maxBytes, timeoutMs }) {
+  const res = await fetch(url, {
+    headers: { 'user-agent': USER_AGENT, accept, 'accept-language': 'en-US,en;q=0.9' },
+    redirect: 'follow',
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) throw new Error(`Fetch ${res.status} ${res.statusText}`);
+  const reader = res.body.getReader();
+  const chunks = [];
+  let received = 0;
+  let truncated = false;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    received += value.byteLength;
+    if (received > maxBytes) {
+      chunks.push(value.subarray(0, value.byteLength - (received - maxBytes)));
+      truncated = true;
+      try { await reader.cancel(); } catch { /* ignore */ }
+      break;
     }
-    const ct = res.headers.get('content-type') || '';
-    if (!ct.includes('html') && !ct.includes('xml')) {
-      throw new Error(`Unsupported content-type: ${ct}`);
-    }
-    const reader = res.body.getReader();
-    const chunks = [];
-    let received = 0;
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      received += value.byteLength;
-      if (received > MAX_HTML_BYTES) {
-        chunks.push(value.subarray(0, value.byteLength - (received - MAX_HTML_BYTES)));
-        try { await reader.cancel(); } catch { /* ignore */ }
-        break;
-      }
-      chunks.push(value);
-    }
-    return Buffer.concat(chunks).toString('utf8');
-  } finally {
-    clearTimeout(timer);
+    chunks.push(value);
   }
+  return { url: res.url || url, contentType: res.headers.get('content-type') || '', body: Buffer.concat(chunks), truncated };
+}
+
+async function fetchWithLimit(url) {
+  const { contentType, body } = await fetchLimited(url, {
+    accept: 'text/html,application/xhtml+xml',
+    maxBytes: MAX_HTML_BYTES,
+    timeoutMs: FETCH_TIMEOUT_MS,
+  });
+  if (!contentType.includes('html') && !contentType.includes('xml')) {
+    throw new Error(`Unsupported content-type: ${contentType}`);
+  }
+  return body.toString('utf8');
 }
 
 /**
@@ -75,4 +75,4 @@ function htmlToVisibleText(html) {
     .trim();
 }
 
-module.exports = { isValidUrl, fetchWithLimit, htmlToVisibleText };
+module.exports = { MAX_HTML_BYTES, isValidUrl, fetchLimited, fetchWithLimit, htmlToVisibleText };
