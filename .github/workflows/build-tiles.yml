@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       bucket:
-        description: Tiles bucket (overrides TILES_BUCKET from Infisical)
+        description: Tiles bucket (default from SSM /xomappetit/tiles/TILES_BUCKET)
         required: false
       release:
         description: Overture release (default newest)
@@ -41,7 +41,7 @@ jobs:
           INPUT_BUCKET: ${{ inputs.bucket }}
           INPUT_RELEASE: ${{ inputs.release }}
         run: |
-          bucket="${INPUT_BUCKET:-${TILES_BUCKET:-xomappetit-tiles}}"
+          bucket="${INPUT_BUCKET:-$(aws ssm get-parameter --name /xomappetit/tiles/TILES_BUCKET --query Parameter.Value --output text)}"
           args=(--bucket "$bucket")
           if [ -n "$INPUT_RELEASE" ]; then args+=(--release "$INPUT_RELEASE"); fi
           python scripts/build-tiles.py "${args[@]}"
