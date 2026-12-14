@@ -58,15 +58,35 @@ test('discover-nearby everyone: only >= 3 raters, ranked by bayes, nothing outsi
   assert.equal(body.recentVisits.length, 7);
 });
 
-test('discover-nearby friends: friend-rated places, mean withheld below 3 friends', async () => {
+test('discover-nearby friends: a visible friend visit lists the place, with no rater count', async () => {
   await rate('f1', 'near', 8, 'friends');
   await rate('f2', 'near', 6, 'private');
   await rate('stranger', 'good', 10);
 
   const { body } = await call('discover-nearby', 'me', { ...HERE, scope: 'friends' });
   assert.deepEqual(body.restaurants.map((r) => r.restaurant.restaurantId), ['near']);
-  assert.deepEqual(body.restaurants[0].score, { mean: null, raters: 2 });
+  assert.deepEqual(body.restaurants[0].score, { mean: null, raters: 0 });
   assert.deepEqual(body.recentVisits.map((v) => v.userId), ['f1']);
+});
+
+test('discover-nearby friends: one friend\'s private visit does not list the place', async () => {
+  await rate('f1', 'near', 8, 'private');
+
+  const { body } = await call('discover-nearby', 'me', { ...HERE, scope: 'friends' });
+  assert.deepEqual(body.restaurants, []);
+  assert.deepEqual(body.recentVisits, []);
+});
+
+test('discover-nearby friends: 3 friend raters are scored even if every visit is private', async () => {
+  data.friendships.set('me|f3', { userId: 'me', friendUserId: 'f3', status: 'accepted' });
+  for (const [u, food] of [['f1', 9], ['f2', 7], ['f3', 8]]) await rate(u, 'good', food, 'private');
+
+  const { body } = await call('discover-nearby', 'me', { ...HERE, scope: 'friends' });
+  assert.deepEqual(body.restaurants.map((r) => r.restaurant.restaurantId), ['good']);
+  assert.equal(body.restaurants[0].score.mean, 8);
+  assert.equal(body.restaurants[0].score.raters, 3);
+  assert.ok(body.restaurants[0].score.bayes);
+  assert.deepEqual(body.recentVisits, []);
 });
 
 test('discover-nearby: validates scope and coordinates', async () => {

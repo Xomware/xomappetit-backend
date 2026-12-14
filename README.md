@@ -94,9 +94,10 @@ IDs accept either `id` or the resource-specific key (e.g. `recipeId`).
 
 | `/discover/nearby` | Top-rated places in the 9 cells around a point, by Bayesian score | `lat`*, `lng`*, `scope`* (`friends`\|`everyone`) | `200` `{restaurants: [{restaurant, score, distanceM}], recentVisits}` |
 
-`everyone` lists only places with ≥3 raters. `friends` lists any place a friend
-rated; below 3 friend raters the mean is withheld and the place sorts after
-scored ones. `recentVisits` are the newest visible visits at the top 25 places.
+`everyone` lists only places with ≥3 raters. `friends` lists places with ≥3
+friend raters, plus places where the caller can see a friend's visit; those
+return `{ mean: null, raters: 0 }` and sort after scored ones, so a private
+visit never surfaces as a rater count. `recentVisits` are the newest visible visits at the top 25 places.
 
 Score shape everywhere: `{ mean, raters, bayes? }`. Friends and everyone
 scores return `mean: null` (and no `bayes`) below 3 raters; `me` is

@@ -25,35 +25,56 @@ async function everyoneRanked(cells) {
     .filter((r) => r.score.raters >= MIN_RATERS);
 }
 
-// Restaurants within the cells any friend has rated, scored over friends
-// only. Friends' own rollups are a few rows each, far cheaper than scoring
-// every restaurant in the area.
-async function friendsRanked(cells, friendIds) {
-  const rows = (await mapLimit([...friendIds], 8, (friendId) => queryAll({
-    TableName: process.env.USER_SCORES_TABLE_NAME,
-    KeyConditionExpression: 'userId = :u AND begins_with(targetKey, :r)',
-    ExpressionAttributeValues: { ':u': friendId, ':r': 'R#' },
-  }))).flat().filter((r) => typeof r.mean === 'number');
+// Friend raters per place come from friends' own rollups, a few rows each,
+// far cheaper than scoring every restaurant in the area. A place is listed
+// only if 3+ friends rated it, or the caller can see a friend's visit there:
+// anything looser lets a lone private visit show up as "1 friend went here".
+async function friendsRanked(cells, friendIds, callerId, blockedIds) {
+  const friends = [...friendIds];
+  const [rows, visits] = await Promise.all([
+    mapLimit(friends, 8, (friendId) => queryAll({
+      TableName: process.env.USER_SCORES_TABLE_NAME,
+      KeyConditionExpression: 'userId = :u AND begins_with(targetKey, :r)',
+      ExpressionAttributeValues: { ':u': friendId, ':r': 'R#' },
+    })),
+    mapLimit(friends, 8, (friendId) => queryAll({
+      TableName: process.env.VISITS_TABLE_NAME,
+      IndexName: 'user-index',
+      KeyConditionExpression: 'userId = :u',
+      ExpressionAttributeValues: { ':u': friendId },
+    })),
+  ]);
 
   const byRestaurant = new Map();
-  for (const r of rows) byRestaurant.set(r.restaurantId, [...(byRestaurant.get(r.restaurantId) || []), r]);
+  for (const r of rows.flat().filter((x) => typeof x.mean === 'number')) {
+    byRestaurant.set(r.restaurantId, [...(byRestaurant.get(r.restaurantId) || []), r]);
+  }
+  const seen = new Set(visits.flat()
+    .filter((v) => canSeeVisit(v, callerId, friendIds, blockedIds))
+    .map((v) => v.restaurantId));
+
+  const listed = new Set(seen);
+  for (const [id, raters] of byRestaurant) if (raters.length >= MIN_RATERS) listed.add(id);
 
   const inArea = new Set(cells);
   const restaurants = await batchGet(
     process.env.RESTAURANTS_TABLE_NAME,
-    [...byRestaurant.keys()].map((restaurantId) => ({ restaurantId }))
+    [...listed].map((restaurantId) => ({ restaurantId }))
   );
   return restaurants
     .filter((r) => inArea.has(r.gh5))
-    .map((restaurant) => ({ restaurant, score: toScore(aggregate(byRestaurant.get(restaurant.restaurantId))) }));
+    .map((restaurant) => {
+      const score = toScore(aggregate(byRestaurant.get(restaurant.restaurantId) || []));
+      return { restaurant, score: score.mean === null ? { mean: null, raters: 0 } : score };
+    });
 }
 
 /**
  * Top-rated restaurants in the 9 geohash-5 cells around a point, ranked by
  * Bayesian score, plus recent visits at the top places the caller may see.
- * `everyone` lists only places with >= 3 raters; `friends` lists any place a
- * friend rated, with the mean withheld below 3 friend raters (those sort
- * after scored places, by rater count).
+ * `everyone` lists only places with >= 3 raters. `friends` lists places with
+ * >= 3 friend raters, plus places where the caller can see a friend's visit;
+ * those get `{ mean: null, raters: 0 }` and sort after scored places.
  */
 exports.handler = async (event) => {
   try {
@@ -65,7 +86,7 @@ exports.handler = async (event) => {
 
     const cells = cellsAround(lat, lng);
     const [friendIds, blockedIds] = await Promise.all([friendIdsOf(userId), blockedIdsOf(userId)]);
-    const ranked = scope === 'everyone' ? await everyoneRanked(cells) : await friendsRanked(cells, friendIds);
+    const ranked = scope === 'everyone' ? await everyoneRanked(cells) : await friendsRanked(cells, friendIds, userId, blockedIds);
 
     const restaurants = ranked
       .map((r) => ({ ...r, distanceM: distanceM(lat, lng, r.restaurant.lat, r.restaurant.lng) }))
