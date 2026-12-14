@@ -37,6 +37,7 @@ functions/                 # one dir per Lambda → one POST route
   restaurants-*/index.js   # /restaurants/* (nearby, get, add, mine)
   dishes-add/index.js      # /dishes/add
   visits-*/index.js        # /visits/* (log, edit, delete, list)
+  discover-nearby/index.js # /discover/nearby
   recipes-*/index.js       # /recipes/* (create, get, list, list-public, search,
                            #   edit, delete, rate, like, comment-*, import-*, compute-macros)
   cooks-*/index.js         # /cooks/*   (log, get, list, edit, delete, comment-*)
@@ -82,7 +83,7 @@ IDs accept either `id` or the resource-specific key (e.g. `recipeId`).
 | `/add` | Add a restaurant missing from Overture (source `user`) | `name`*, `lat`*, `lng`*, `address`, `category` | `201` `{restaurant}` |
 | `/mine` | Places I've visited, by my mean | — | `200` `{restaurants: [{restaurant, me, visitCount, lastAt}]}` |
 
-### Dishes and visits — `/dishes/*`, `/visits/*`
+### Dishes, visits, discover — `/dishes/*`, `/visits/*`, `/discover/*`
 | Route | Purpose | Key body fields | Success |
 |-------|---------|-----------------|---------|
 | `/dishes/add` | Add dishes (exact-name dedupe returns the existing one) | `restaurantId`*, `names[]` or `name` + `description`, `price` | `200` `{dishes}` |
@@ -90,6 +91,13 @@ IDs accept either `id` or the resource-specific key (e.g. `recipeId`).
 | `/visits/edit` | Edit my visit; present fields replace stored ones | `visitId`* + any log field | `200` `{visit}` |
 | `/visits/delete` | Delete my visit | `visitId`* | `200` `{ok: true}` |
 | `/visits/list` | My visits, or another user's filtered by privacy + friendship | `userId` | `200` `{visits}` (each with `restaurant`) |
+
+| `/discover/nearby` | Top-rated places in the 9 cells around a point, by Bayesian score | `lat`*, `lng`*, `scope`* (`friends`\|`everyone`) | `200` `{restaurants: [{restaurant, score, distanceM}], recentVisits}` |
+
+`everyone` lists only places with ≥3 raters. `friends` lists places with ≥3
+friend raters, plus places where the caller can see a friend's visit; those
+return `{ mean: null, raters: 0 }` and sort after scored ones, so a private
+visit never surfaces as a rater count. `recentVisits` are the newest visible visits at the top 25 places.
 
 Score shape everywhere: `{ mean, raters, bayes? }`. Friends and everyone
 scores below 3 raters return `{ mean: null, raters: 0 }` (no `bayes`, no real
