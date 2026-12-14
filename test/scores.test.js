@@ -73,8 +73,9 @@ test('aggregate: axes averaged per axis over users who rated it', () => {
   assert.deepEqual(agg.axes.vibe, { raters: 0, mean: null });
 });
 
-test('toScore: mean and bayes withheld below 3 raters', () => {
-  assert.deepEqual(s.toScore({ raters: 2, mean: 9, bayes: 7.21 }), { mean: null, raters: 2 });
+test('toScore: mean, bayes and the rater count withheld below 3 raters', () => {
+  assert.deepEqual(s.toScore({ raters: 1, mean: 9, bayes: 6.92 }), { mean: null, raters: 0 });
+  assert.deepEqual(s.toScore({ raters: 2, mean: 9, bayes: 7.21 }), { mean: null, raters: 0 });
   assert.deepEqual(s.toScore({ raters: 3, mean: 9, bayes: 7.44 }), { mean: 9, raters: 3, bayes: 7.44 });
   assert.deepEqual(s.toScore(undefined), { mean: null, raters: 0 });
 });
@@ -96,7 +97,7 @@ test('friendsScore: only friends count, still gated at 3', () => {
   const rows = [
     { userId: 'f1', mean: 9 }, { userId: 'f2', mean: 7 }, { userId: 'x', mean: 1 },
   ];
-  assert.deepEqual(s.friendsScore(rows, new Set(['f1', 'f2'])), { mean: null, raters: 2 });
+  assert.deepEqual(s.friendsScore(rows, new Set(['f1', 'f2'])), { mean: null, raters: 0 });
   rows.push({ userId: 'f3', mean: 8 });
   assert.deepEqual(s.friendsScore(rows, new Set(['f1', 'f2', 'f3'])), { mean: 8, raters: 3, bayes: 7.06 });
 });

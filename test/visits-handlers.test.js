@@ -37,7 +37,7 @@ test('visits-log: creates the visit, the dish by name, and my score', async () =
   const get = await call('restaurants-get', 'me', { restaurantId: 'r1' });
   assert.equal(get.status, 200);
   assert.deepEqual(get.body.scores.me, { mean: 7, raters: 1 });
-  assert.deepEqual(get.body.scores.everyone, { mean: null, raters: 1 });
+  assert.deepEqual(get.body.scores.everyone, { mean: null, raters: 0 });
   assert.equal(get.body.scores.axes.me.food, 8);
   assert.equal(get.body.dishes.length, 1);
   assert.deepEqual(get.body.dishes[0].me, { mean: 9, raters: 1 });
@@ -61,7 +61,8 @@ test('restaurants-get: scores appear at 3 raters; visits filtered by privacy', a
   assert.deepEqual(body.scores.everyone.raters, 4);
   assert.equal(body.scores.everyone.mean, 6.75); // 7, 10, 4, 6
   assert.ok(body.scores.everyone.bayes);
-  assert.deepEqual(body.scores.friends, { mean: null, raters: 1 });
+  // One friend rater: no mean, and no count saying a friend went.
+  assert.deepEqual(body.scores.friends, { mean: null, raters: 0 });
   assert.deepEqual(body.visibleVisits.map((v) => v.userId).sort(), ['f1', 'y']);
   assert.equal(body.dishes[0].everyone.raters, 4);
 });

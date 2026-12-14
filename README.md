@@ -100,8 +100,9 @@ return `{ mean: null, raters: 0 }` and sort after scored ones, so a private
 visit never surfaces as a rater count. `recentVisits` are the newest visible visits at the top 25 places.
 
 Score shape everywhere: `{ mean, raters, bayes? }`. Friends and everyone
-scores return `mean: null` (and no `bayes`) below 3 raters; `me` is
-`{ mean, raters: 1 }` or `null`.
+scores below 3 raters return `{ mean: null, raters: 0 }` (no `bayes`, no real
+count), so a private visit can't be read back; `me` is `{ mean, raters: 1 }`
+or `null`.
 
 `/nearby` loads any cell that is missing or from an older Overture release
 before answering (`shared/tiles.js`), so the first request in a new area is slower.

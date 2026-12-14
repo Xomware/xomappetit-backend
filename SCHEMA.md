@@ -170,8 +170,8 @@ restaurants only), `restaurantId`, `dishId`, `updatedAt`.
 
 Every visit write, edit and delete re-derives the writer's `user-scores` rows for
 the restaurant and each touched dish, then the `scores` rows for those targets
-(`shared/rollups.js`). API responses withhold a friends or global `mean`/`bayes`
-below 3 raters, and an axis mean below 3 raters of that axis, so a private
+(`shared/rollups.js`). API responses withhold a friends or global `mean`,
+`bayes` and rater count (returned as `raters: 0`) below 3 raters, and an axis mean below 3 raters of that axis, so a private
 rating can't be read back out of a tiny average (`shared/scores.js`).
 
 ---
