@@ -4,6 +4,7 @@ const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { docClient } = require('../shared/dynamo');
 const { install } = require('./helpers/fake-dynamo');
+const menuStatus = require('../shared/menu-status');
 
 const call = async (fn, userId, body) => {
   const res = await require(`../functions/${fn}/index.js`).handler({
@@ -14,7 +15,10 @@ const call = async (fn, userId, body) => {
 };
 
 let data;
+let invoked;
 beforeEach(() => {
+  invoked = [];
+  menuStatus.lambda.send = async (cmd) => { invoked.push(cmd.input); };
   data = install(docClient);
   data.restaurants.set('r1', { restaurantId: 'r1', name: 'Pho Real', nameKey: 'pho real', lat: 35.2, lng: -80.8, gh5: 'dnq82' });
   for (const [a, b] of [['me', 'f1'], ['f1', 'me']]) {
@@ -122,4 +126,49 @@ test('dishes-add: dedupes by name, batch or single', async () => {
   assert.equal(batch.body.dishes[0].price, 9);
   assert.equal((await call('dishes-add', 'me', { restaurantId: 'r1', names: ['!!!'] })).status, 400);
   assert.equal((await call('dishes-add', 'me', { restaurantId: 'nope', name: 'x' })).status, 404);
+});
+
+test('restaurants-get: starts one menu search, retried only once the result goes stale', async () => {
+  process.env.MENUS_FIND_FUNCTION_NAME = 'xomappetit-menus-find';
+  const first = await call('restaurants-get', 'me', { restaurantId: 'r1' });
+  assert.equal(first.body.restaurant.menu.status, 'finding');
+  assert.deepEqual(invoked, [{
+    FunctionName: 'xomappetit-menus-find',
+    InvocationType: 'Event',
+    Payload: JSON.stringify({ restaurantId: 'r1' }),
+  }]);
+
+  await call('restaurants-get', 'f1', { restaurantId: 'r1' });
+  assert.equal(invoked.length, 1);
+
+  const ago = (ms) => new Date(Date.now() - ms).toISOString();
+  const day = 24 * 60 * 60 * 1000;
+  const cases = [
+    [{ status: 'found', checkedAt: ago(400 * day), sourceUrl: 'https://x.example' }, false],
+    [{ status: 'none', checkedAt: ago(day) }, false],
+    [{ status: 'none', checkedAt: ago(31 * day) }, true],
+    [{ status: 'failed', checkedAt: ago(2 * 60 * 60 * 1000) }, true],
+    [{ status: 'finding', checkedAt: ago(10 * 60 * 1000) }, true],
+  ];
+  for (const [menu, searches] of cases) {
+    invoked = [];
+    data.restaurants.get('r1').menu = menu;
+    const { body } = await call('restaurants-get', 'me', { restaurantId: 'r1' });
+    assert.equal(invoked.length, searches ? 1 : 0, JSON.stringify(menu));
+    assert.equal(body.restaurant.menu.status, searches ? 'finding' : menu.status);
+  }
+});
+
+test('restaurants-get: a lost claim race reports finding without invoking', async () => {
+  const stale = { status: 'failed', checkedAt: new Date(0).toISOString() };
+  data.restaurants.get('r1').menu = stale;
+  const realSend = docClient.send;
+  // Another view claims the search between this view's read and its claim.
+  docClient.send = async (cmd) => {
+    if (cmd.constructor.name === 'UpdateCommand') data.restaurants.get('r1').menu = { status: 'finding', checkedAt: new Date().toISOString() };
+    return realSend(cmd);
+  };
+  const { body } = await call('restaurants-get', 'me', { restaurantId: 'r1' });
+  assert.equal(body.restaurant.menu.status, 'finding');
+  assert.equal(invoked.length, 0);
 });
