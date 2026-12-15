@@ -210,7 +210,7 @@ test('dishes-import: validates input', async () => {
   assert.equal(claudeRequests.length, 0);
 });
 
-test('dishes-import: upstream failures map to 400, 502 and 504', async () => {
+test('dishes-import: upstream failures map to 400 and 504; a prose answer is no dishes', async () => {
   assert.equal((await call({ restaurantId: 'r1', url: 'https://guru.example/missing' })).status, 400);
 
   pages['https://guru.example/blank'] = { type: 'text/html', body: '<html><body>Loading…</body></html>' };
@@ -221,7 +221,7 @@ test('dishes-import: upstream failures map to 400, 502 and 504', async () => {
 
   const jpeg = { mediaType: 'image/jpeg', data: JPEG.toString('base64') };
   reply = { text: 'I cannot read this image.', stop_reason: 'end_turn' };
-  assert.equal((await call({ restaurantId: 'r1', image: jpeg })).status, 502);
+  assert.deepEqual(await call({ restaurantId: 'r1', image: jpeg }), { status: 200, body: { dishes: [], source: 'llm' } });
 
   reply = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
   assert.equal((await call({ restaurantId: 'r1', image: jpeg })).status, 504);

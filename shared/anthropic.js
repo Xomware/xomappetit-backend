@@ -14,12 +14,17 @@ const DEFAULT_MODEL = 'claude-haiku-5-5';
 
 /**
  * `prompt` is a string; `content` is an array of content blocks (image,
- * document, text) and wins when both are given. `signal` aborts the request.
+ * document, text) and wins when both are given; `messages` wins over both.
+ * `signal` aborts the request. The raw `content` comes back for callers that
+ * continue a `pause_turn`.
  */
 async function callClaude({
   system,
   prompt,
   content,
+  messages,
+  tools,
+  outputConfig,
   model = DEFAULT_MODEL,
   maxTokens = 4096,
   signal,
@@ -38,7 +43,9 @@ async function callClaude({
       model,
       max_tokens: maxTokens,
       system,
-      messages: [{ role: 'user', content: content ?? prompt }],
+      messages: messages ?? [{ role: 'user', content: content ?? prompt }],
+      tools,
+      output_config: outputConfig,
     }),
     signal,
   });
@@ -55,7 +62,7 @@ async function callClaude({
     .join('\n')
     .trim();
 
-  return { text, usage: data.usage, stopReason: data.stop_reason };
+  return { text, usage: data.usage, stopReason: data.stop_reason, content: data.content || [] };
 }
 
 /**
