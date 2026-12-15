@@ -7,13 +7,15 @@ const { friendIdsOf } = require('../../shared/friendships');
 const { blockedIdsOf } = require('../../shared/blocks');
 const { ok, badRequest, notFound, serverError } = require('../../shared/response');
 const { dishesAt } = require('../../shared/dishes');
+const { startMenuFind } = require('../../shared/menu-status');
 const { restaurantKey, dishKey, userRowsFor, visitsAt, myRows, globalRows } = require('../../shared/rollups');
 const { toScore, axesScore, myScore, friendsScore, canSeeVisit } = require('../../shared/scores');
 
 /**
  * One restaurant with the caller's, friends' and everyone's scores, its
  * dishes with the same three scores, the caller's visits, and other people's
- * visits the caller is allowed to see.
+ * visits the caller is allowed to see. Starts a menu search when the menu was
+ * never searched or the last result went stale.
  */
 exports.handler = async (event) => {
   try {
@@ -29,7 +31,8 @@ exports.handler = async (event) => {
     if (!restaurant) return notFound('Restaurant not found');
 
     const rKey = restaurantKey(restaurantId);
-    const [friendIds, blockedIds, dishes, visits, restaurantUserRows] = await Promise.all([
+    const [menu, friendIds, blockedIds, dishes, visits, restaurantUserRows] = await Promise.all([
+      startMenuFind(restaurant),
       friendIdsOf(userId),
       blockedIdsOf(userId),
       dishesAt(restaurantId),
@@ -49,7 +52,7 @@ exports.handler = async (event) => {
     const visibleVisits = visits.filter((v) => v.userId !== userId && canSeeVisit(v, userId, friendIds, blockedIds));
 
     return ok({
-      restaurant,
+      restaurant: { ...restaurant, menu },
       scores: {
         me: myScore(mine.get(rKey)),
         friends: friendsScore(restaurantUserRows, friendIds),

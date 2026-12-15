@@ -39,13 +39,13 @@ function install(docClient) {
   function matches(item, expr, names = {}, values = {}) {
     if (!expr) return true;
     return expr.split(/\s+AND\s+/i).every((clause) => {
-      const exists = clause.match(/attribute_(not_)?exists\((\w+)\)/);
-      if (exists) return (item[exists[2]] === undefined) === Boolean(exists[1]);
+      const exists = clause.match(/attribute_(not_)?exists\(([#\w]+)\)/);
+      if (exists) return (item[names[exists[2]] || exists[2]] === undefined) === Boolean(exists[1]);
       const bw = clause.match(/begins_with\((\S+),\s*(:\w+)\)/);
       if (bw) return String(item[names[bw[1]] || bw[1]] ?? '').startsWith(values[bw[2]]);
       const eq = clause.match(/(\S+)\s*=\s*(:\w+)/);
       if (!eq) throw new Error(`fake-dynamo: unsupported expression ${clause}`);
-      return item[names[eq[1]] || eq[1]] === values[eq[2]];
+      return JSON.stringify(item[names[eq[1]] || eq[1]]) === JSON.stringify(values[eq[2]]);
     });
   }
 
