@@ -3,7 +3,7 @@
 const { GetCommand } = require('@aws-sdk/lib-dynamodb');
 const { docClient } = require('../../shared/dynamo');
 const { getUserId } = require('../../shared/auth');
-const { ok, badRequest, notFound, badGateway, gatewayTimeout, serverError } = require('../../shared/response');
+const { ok, badRequest, notFound, gatewayTimeout, serverError } = require('../../shared/response');
 const { callClaude } = require('../../shared/anthropic');
 const { dishesAt } = require('../../shared/dishes');
 const { nameKey } = require('../../shared/names');
@@ -72,7 +72,8 @@ async function fetchPage(url, deadline) {
   throw new RangeError(`Unsupported content type: ${type || 'unknown'}`);
 }
 
-// Dishes from the model, or null if its answer isn't a dishes list.
+// A prose answer ("I can't read this menu") means no menu, not an upstream
+// failure: the client says so and offers a retry with a clearer photo.
 async function askClaude(restaurant, blocks, deadline) {
   const { text, stopReason } = await callClaude({
     system: MENU_PROMPT,
@@ -80,7 +81,9 @@ async function askClaude(restaurant, blocks, deadline) {
     maxTokens: MAX_TOKENS,
     signal: AbortSignal.timeout(msLeft(deadline)),
   });
-  return sanitizeDishes(parseMenuJson(text, stopReason === 'max_tokens'));
+  const dishes = sanitizeDishes(parseMenuJson(text, stopReason === 'max_tokens'));
+  if (!dishes) console.warn(`dishes-import: unparseable answer (${stopReason}): ${text.slice(0, 300)}`);
+  return dishes || [];
 }
 
 // JSON-LD first, following one hasMenu link if the page has no items.
@@ -132,7 +135,6 @@ exports.handler = async (event) => {
     const { dishes, source } = image
       ? { dishes: await askClaude(restaurant, [image], deadline), source: 'llm' }
       : await importUrl(url, restaurant, deadline);
-    if (!dishes) return badGateway('Could not read a menu from that');
 
     const existing = new Set((await dishesAt(restaurantId)).map((d) => d.nameKey));
     return ok({ dishes: dishes.map((d) => ({ ...d, exists: existing.has(nameKey(d.name)) })), source });

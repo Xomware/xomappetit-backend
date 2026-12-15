@@ -1,7 +1,7 @@
 'use strict';
 
 // In-memory DynamoDB behind docClient.send, enough for handler tests:
-// Get/Put (with simple conditions)/Delete, Query on tables and GSIs (equality, begins_with, simple
+// Get/Put/Update (SET only, with simple conditions)/Delete, Query on tables and GSIs (equality, begins_with, simple
 // equality filters), BatchGet, BatchWrite. Table and index keys mirror
 // SCHEMA.md.
 const SCHEMA = {
@@ -63,6 +63,21 @@ function install(docClient) {
           throw Object.assign(new Error('conditional'), { name: 'ConditionalCheckFailedException' });
         }
         data[i.TableName].set(key, clone(i.Item));
+        return {};
+      }
+      case 'UpdateCommand': {
+        // SET only: `SET #a = :a, b = :b`.
+        const key = id(i.TableName, i.Key);
+        const item = data[i.TableName].get(key) || clone(i.Key);
+        if (!matches(item, i.ConditionExpression, i.ExpressionAttributeNames, i.ExpressionAttributeValues)) {
+          throw Object.assign(new Error('conditional'), { name: 'ConditionalCheckFailedException' });
+        }
+        const sets = i.UpdateExpression.replace(/^SET\s+/i, '').split(/\s*,\s*/);
+        for (const s of sets) {
+          const [name, value] = s.split(/\s*=\s*/);
+          item[(i.ExpressionAttributeNames || {})[name] || name] = clone(i.ExpressionAttributeValues[value]);
+        }
+        data[i.TableName].set(key, item);
         return {};
       }
       case 'DeleteCommand':
