@@ -4,7 +4,7 @@ const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { S3Client } = require('@aws-sdk/client-s3');
 const { docClient } = require('../shared/dynamo');
-const { restaurantsInCells, toRestaurant } = require('../shared/tiles');
+const { restaurantsInCells, toRestaurant, splitCity } = require('../shared/tiles');
 
 process.env.TILES_BUCKET = 'tiles';
 process.env.CELLS_TABLE_NAME = 'cells';
@@ -89,4 +89,13 @@ test('restaurantsInCells: current cells skip S3, stale Overture rows hidden, use
   const rows = await restaurantsInCells(['dnq82']);
   assert.deepEqual(rows.map((r) => r.restaurantId).sort(), ['ov_a', 'u_1']);
   assert.ok(!s3Gets.includes('tiles/r2/dnq82.json'));
+});
+
+test('splitCity: longest trailing city wins; no city gives null', () => {
+  const index = { 'salt lake city ut': [40.76, -111.89, 'Salt Lake City, UT'], 'city ut': [1, 1, 'City, UT'], denver: [39.7, -105, 'Denver, CO'] };
+  assert.deepEqual(splitCity('red iguana salt lake city ut', index), {
+    name: 'red iguana', city: { lat: 40.76, lng: -111.89, label: 'Salt Lake City, UT' },
+  });
+  assert.equal(splitCity('denver', index).name, '');
+  assert.equal(splitCity('joes pizza', index), null);
 });
