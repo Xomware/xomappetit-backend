@@ -64,7 +64,8 @@ async function ensureCells(gh5s) {
   const stale = gh5s.filter((g) => !current.has(g));
 
   const loaded = new Map();
-  await mapLimit(stale, 3, async (gh5) => {
+  // A 25 mi search can start ~290 cold cells.
+  await mapLimit(stale, 12, async (gh5) => {
     const now = new Date().toISOString();
     const tile = cells.has(gh5) ? await readJson(`tiles/${release}/${gh5}.json`) : [];
     const restaurants = tile.map((row) => toRestaurant(row, gh5, release, now));
@@ -85,7 +86,7 @@ async function ensureCells(gh5s) {
 async function restaurantsInCells(gh5s) {
   const { release, loaded } = await ensureCells(gh5s);
   const byId = new Map();
-  await mapLimit(gh5s, 9, async (gh5) => {
+  await mapLimit(gh5s, 16, async (gh5) => {
     const items = await queryAll({
       TableName: process.env.RESTAURANTS_TABLE_NAME,
       IndexName: 'gh5-index',

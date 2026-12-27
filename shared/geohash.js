@@ -71,6 +71,27 @@ function cellsAround(lat, lng, precision = 5) {
   return [center, ...Object.values(neighbours(center))];
 }
 
+// Every cell that overlaps the circle, found by walking the circle's bounding
+// box one cell at a time and keeping cells whose nearest point is in range.
+function cellsWithin(lat, lng, radiusM, precision = 5) {
+  const { latMin, latMax, lngMin, lngMax } = bounds(encode(lat, lng, precision));
+  const dLat = latMax - latMin;
+  const dLng = lngMax - lngMin;
+  const latR = radiusM / 111_320;
+  const lngR = latR / Math.cos(lat * Math.PI / 180);
+  const cells = new Set();
+  for (let y = lat - latR - dLat; y <= lat + latR + dLat; y += dLat) {
+    for (let x = lng - lngR - dLng; x <= lng + lngR + dLng; x += dLng) {
+      const hash = encode(Math.max(-90, Math.min(90, y)), wrapLng(x), precision);
+      const b = bounds(hash);
+      const nearLat = Math.max(b.latMin, Math.min(b.latMax, lat));
+      const nearLng = Math.max(b.lngMin, Math.min(b.lngMax, lng));
+      if (distanceM(lat, lng, nearLat, nearLng) <= radiusM) cells.add(hash);
+    }
+  }
+  return [...cells];
+}
+
 function distanceM(lat1, lng1, lat2, lng2) {
   const rad = Math.PI / 180;
   const dLat = (lat2 - lat1) * rad;
@@ -84,4 +105,4 @@ const validLatLng = (lat, lng) =>
   typeof lat === 'number' && typeof lng === 'number'
   && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
 
-module.exports = { encode, bounds, neighbours, cellsAround, distanceM, validLatLng };
+module.exports = { encode, bounds, neighbours, cellsAround, cellsWithin, distanceM, validLatLng };
