@@ -11,7 +11,8 @@ const { nameKey } = require('./names');
 const s3 = new S3Client({});
 const LATEST_TTL_MS = 10 * 60 * 1000;
 
-let latestCache = null; // { release, cells: Set<gh5>, fetchedAt }
+let latestCache = null; // { release, cells: Set<gh5>, citiesFile, fetchedAt }
+let citiesCache = null; // { release, index }
 
 async function readJson(key) {
   const res = await s3.send(new GetObjectCommand({ Bucket: process.env.TILES_BUCKET, Key: key }));
@@ -24,12 +25,35 @@ async function readJson(key) {
 // thousands of empty cells.
 async function latest() {
   if (latestCache && Date.now() - latestCache.fetchedAt < LATEST_TTL_MS) return latestCache;
-  const { release } = await readJson('tiles/latest.json');
+  const { release, cities: citiesFile } = await readJson('tiles/latest.json');
   const cells = latestCache?.release === release
     ? latestCache.cells
     : new Set(await readJson(`tiles/${release}/index.json`));
-  latestCache = { release, cells, fetchedAt: Date.now() };
+  latestCache = { release, cells, citiesFile, fetchedAt: Date.now() };
   return latestCache;
+}
+
+// { "denver co": [lat, lng, "Denver, CO"], "denver": [...] } from the tile
+// build, or null for a release built before cities.json existed.
+async function cityIndex() {
+  const { release, citiesFile } = await latest();
+  if (!citiesFile) return null;
+  if (citiesCache?.release !== release) {
+    citiesCache = { release, index: await readJson(`tiles/${release}/${citiesFile}`) };
+  }
+  return citiesCache.index;
+}
+
+// Splits "guard and grace denver co" into the name and a city from the
+// index, trying the longest trailing run of words first so "salt lake city ut"
+// wins over "city ut". Null when the query doesn't end in a city.
+function splitCity(q, index) {
+  const words = q.split(' ');
+  for (let n = Math.min(4, words.length); n >= 1; n--) {
+    const hit = index[words.slice(-n).join(' ')];
+    if (hit) return { name: words.slice(0, -n).join(' '), city: { lat: hit[0], lng: hit[1], label: hit[2] } };
+  }
+  return null;
 }
 
 function toRestaurant(row, gh5, release, now) {
@@ -101,4 +125,4 @@ async function restaurantsInCells(gh5s) {
   return [...byId.values()];
 }
 
-module.exports = { ensureCells, restaurantsInCells, toRestaurant };
+module.exports = { ensureCells, restaurantsInCells, toRestaurant, cityIndex, splitCity };
