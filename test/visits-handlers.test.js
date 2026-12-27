@@ -128,9 +128,13 @@ test('dishes-add: dedupes by name, batch or single', async () => {
   assert.equal((await call('dishes-add', 'me', { restaurantId: 'nope', name: 'x' })).status, 404);
 });
 
-test('restaurants-get: starts one menu search, retried only once the result goes stale', async () => {
+test('restaurants-get: searches for the menu only when asked, one search at a time', async () => {
   process.env.MENUS_FIND_FUNCTION_NAME = 'xomappetit-menus-find';
-  const first = await call('restaurants-get', 'me', { restaurantId: 'r1' });
+  const view = await call('restaurants-get', 'me', { restaurantId: 'r1' });
+  assert.equal(view.body.restaurant.menu, undefined);
+  assert.equal(invoked.length, 0);
+
+  const first = await call('restaurants-get', 'me', { restaurantId: 'r1', findMenu: true });
   assert.equal(first.body.restaurant.menu.status, 'finding');
   assert.deepEqual(invoked, [{
     FunctionName: 'xomappetit-menus-find',
@@ -138,22 +142,21 @@ test('restaurants-get: starts one menu search, retried only once the result goes
     Payload: JSON.stringify({ restaurantId: 'r1' }),
   }]);
 
-  await call('restaurants-get', 'f1', { restaurantId: 'r1' });
+  await call('restaurants-get', 'f1', { restaurantId: 'r1', findMenu: true });
   assert.equal(invoked.length, 1);
 
   const ago = (ms) => new Date(Date.now() - ms).toISOString();
-  const day = 24 * 60 * 60 * 1000;
   const cases = [
-    [{ status: 'found', checkedAt: ago(400 * day), sourceUrl: 'https://x.example' }, false],
-    [{ status: 'none', checkedAt: ago(day) }, false],
-    [{ status: 'none', checkedAt: ago(31 * day) }, true],
-    [{ status: 'failed', checkedAt: ago(2 * 60 * 60 * 1000) }, true],
+    [{ status: 'found', checkedAt: ago(400 * 24 * 60 * 60 * 1000), sourceUrl: 'https://x.example' }, false],
+    [{ status: 'none', checkedAt: ago(1000) }, true],
+    [{ status: 'failed', checkedAt: ago(1000) }, true],
+    [{ status: 'finding', checkedAt: ago(60 * 1000) }, false],
     [{ status: 'finding', checkedAt: ago(10 * 60 * 1000) }, true],
   ];
   for (const [menu, searches] of cases) {
     invoked = [];
     data.restaurants.get('r1').menu = menu;
-    const { body } = await call('restaurants-get', 'me', { restaurantId: 'r1' });
+    const { body } = await call('restaurants-get', 'me', { restaurantId: 'r1', findMenu: true });
     assert.equal(invoked.length, searches ? 1 : 0, JSON.stringify(menu));
     assert.equal(body.restaurant.menu.status, searches ? 'finding' : menu.status);
   }
@@ -168,7 +171,7 @@ test('restaurants-get: a lost claim race reports finding without invoking', asyn
     if (cmd.constructor.name === 'UpdateCommand') data.restaurants.get('r1').menu = { status: 'finding', checkedAt: new Date().toISOString() };
     return realSend(cmd);
   };
-  const { body } = await call('restaurants-get', 'me', { restaurantId: 'r1' });
+  const { body } = await call('restaurants-get', 'me', { restaurantId: 'r1', findMenu: true });
   assert.equal(body.restaurant.menu.status, 'finding');
   assert.equal(invoked.length, 0);
 });
