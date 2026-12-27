@@ -2,7 +2,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { encode, bounds, neighbours, cellsAround, distanceM, validLatLng } = require('../shared/geohash');
+const { encode, bounds, neighbours, cellsAround, cellsWithin, distanceM, validLatLng } = require('../shared/geohash');
 
 test('encode: known reference values', () => {
   assert.equal(encode(57.64911, 10.40744, 11), 'u4pruydqqvj');
@@ -33,6 +33,21 @@ test('cellsAround: centre first, 9 distinct cells', () => {
   const cells = cellsAround(35.2271, -80.8431);
   assert.equal(cells[0], encode(35.2271, -80.8431, 5));
   assert.equal(new Set(cells).size, 9);
+});
+
+test('cellsWithin: covers every point in the circle, grows with the radius', () => {
+  const here = [39.7392, -104.9903];
+  const r = 10 * 1609.344;
+  const cells = new Set(cellsWithin(...here, r));
+  assert.ok(cells.has(encode(...here, 5)));
+  for (let deg = 0; deg < 360; deg += 15) {
+    const t = (deg * Math.PI) / 180;
+    const lat = here[0] + ((r * 0.99) / 111320) * Math.cos(t);
+    const lng = here[1] + ((r * 0.99) / 111320 / Math.cos((here[0] * Math.PI) / 180)) * Math.sin(t);
+    assert.ok(cells.has(encode(lat, lng, 5)), `missing cell at ${deg} deg`);
+  }
+  assert.ok(cellsWithin(...here, 3 * 1609.344).length < cells.size);
+  assert.ok(cells.size < cellsWithin(...here, 25 * 1609.344).length);
 });
 
 test('distanceM: Charlotte to Raleigh is ~207 km', () => {
