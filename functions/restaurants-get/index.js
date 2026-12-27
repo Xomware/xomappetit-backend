@@ -14,8 +14,8 @@ const { toScore, axesScore, myScore, friendsScore, canSeeVisit } = require('../.
 /**
  * One restaurant with the caller's, friends' and everyone's scores, its
  * dishes with the same three scores, the caller's visits, and other people's
- * visits the caller is allowed to see. Starts a menu search when the menu was
- * never searched or the last result went stale.
+ * visits the caller is allowed to see. With `findMenu: true`, also starts a
+ * web search for the menu.
  */
 exports.handler = async (event) => {
   try {
@@ -32,7 +32,7 @@ exports.handler = async (event) => {
 
     const rKey = restaurantKey(restaurantId);
     const [menu, friendIds, blockedIds, dishes, visits, restaurantUserRows] = await Promise.all([
-      startMenuFind(restaurant),
+      body.findMenu === true ? startMenuFind(restaurant) : restaurant.menu,
       friendIdsOf(userId),
       blockedIdsOf(userId),
       dishesAt(restaurantId),

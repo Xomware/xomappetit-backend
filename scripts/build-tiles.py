@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Build geohash-5 restaurant tiles from the newest Overture Maps places release.
 
-Writes <out>/tiles/<release>/<gh5>.json, index.json (every gh5 with a tile) and
+Writes <out>/tiles/<release>/<gh5>.json, index.json (every gh5 with a tile),
+cities.json (city name to its centre, for "name + city" search) and
 tiles/latest.json. With --bucket, uploads the release directory first and
 latest.json last, so Lambdas never see a release whose tiles are half-written.
 See docs/features/dining-pivot/PLAN.md.
@@ -15,8 +16,9 @@ import os
 import re
 import subprocess
 import tempfile
+import unicodedata
 import urllib.request
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import duckdb
@@ -24,6 +26,8 @@ import duckdb
 OVERTURE_LIST = "https://overturemaps-us-west-2.s3.amazonaws.com/?list-type=2&prefix=release/&delimiter=/"
 CONTIGUOUS_US = (-124.85, 24.40, -66.88, 49.39)  # xmin, ymin, xmax, ymax
 BASE32 = "0123456789bcdefghjkmnpqrstuvwxyz"
+# Fewer food places than this is usually a mistyped locality, not a city.
+MIN_CITY_PLACES = 3
 
 
 def newest_release() -> str:
@@ -33,6 +37,44 @@ def newest_release() -> str:
     if not releases:
         raise RuntimeError("no Overture releases found")
     return max(releases)
+
+
+def name_key(name: str) -> str:
+    """Same as shared/names.js nameKey, so keys match what the Lambda builds from a query."""
+    s = "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
+
+
+def city_index(places) -> dict[str, list]:
+    """Maps "denver co" and "denver" to [lat, lng, "Denver, CO"], the centroid of
+    the city's food places. A bare name shared by several cities goes to the one
+    with the most places."""
+    groups: dict[tuple[str, str], list] = defaultdict(list)
+    for p in places:
+        city, region = p.get("city"), p.get("region")
+        if not city or not region:
+            continue
+        state = region.split("-")[-1].upper()
+        key = name_key(city)
+        if key and len(state) == 2:
+            groups[(key, state)].append(p)
+
+    index: dict[str, list] = {}
+    sizes: dict[str, int] = {}
+    for (key, state), members in groups.items():
+        if len(members) < MIN_CITY_PLACES:
+            continue
+        label = Counter(m["city"].strip() for m in members).most_common(1)[0][0]
+        entry = [
+            round(sum(m["lat"] for m in members) / len(members), 5),
+            round(sum(m["lng"] for m in members) / len(members), 5),
+            f"{label}, {state}",
+        ]
+        index[f"{key} {state.lower()}"] = entry
+        if len(members) > sizes.get(key, 0):
+            index[key] = entry
+            sizes[key] = len(members)
+    return index
 
 
 def geohash(lat: float, lng: float, precision: int = 5) -> str:
@@ -100,8 +142,13 @@ def build(release: str, bbox: tuple[float, float, float, float], out: Path) -> i
     for gh5, places in cells.items():
         (release_dir / f"{gh5}.json").write_text(json.dumps(places, separators=(",", ":")))
     (release_dir / "index.json").write_text(json.dumps(sorted(cells)))
-    (out / "tiles" / "latest.json").write_text(json.dumps({"release": release}))
-    print(f"{release}: {sum(len(p) for p in cells.values())} places in {len(cells)} cells -> {release_dir}")
+    cities = city_index(p for places in cells.values() for p in places)
+    (release_dir / "cities.json").write_text(json.dumps(cities, separators=(",", ":")))
+    # Lambdas read cities.json only when latest.json names it, because a
+    # missing key reads as AccessDenied without s3:ListBucket.
+    (out / "tiles" / "latest.json").write_text(json.dumps({"release": release, "cities": "cities.json"}))
+    print(f"{release}: {sum(len(p) for p in cells.values())} places in {len(cells)} cells, "
+          f"{len(cities)} city keys -> {release_dir}")
     return len(cells)
 
 

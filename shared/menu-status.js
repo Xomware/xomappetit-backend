@@ -6,10 +6,10 @@ const { docClient } = require('./dynamo');
 
 const lambda = new LambdaClient({});
 
-const HOUR = 60 * 60 * 1000;
-// How long each status stands before a page view searches again. A search
-// stuck at finding past the worker's 180 s timeout died without a status.
-const RETRY_AFTER = { finding: 5 * 60 * 1000, failed: HOUR, none: 30 * 24 * HOUR };
+// The user asks for each search, so none and failed can be retried at once.
+// A search stuck at finding past the worker's 180 s timeout died without a
+// status. A found menu is never searched again.
+const RETRY_AFTER = { finding: 5 * 60 * 1000, failed: 0, none: 0 };
 
 function needsFind(menu, now = Date.now()) {
   if (!menu) return true;
@@ -18,9 +18,9 @@ function needsFind(menu, now = Date.now()) {
 }
 
 /**
- * Starts menus-find for the restaurant when its menu was never searched or
- * the last result is stale. Returns the menu to show: the new `finding`
- * status, or the current one. Concurrent page views start one search: the
+ * Starts menus-find for the restaurant unless a search is running or the
+ * menu was found. Returns the menu to show: the new `finding`
+ * status, or the current one. Concurrent requests start one search: the
  * claim is conditional on the menu being what this view read.
  */
 async function startMenuFind(restaurant) {
@@ -39,7 +39,7 @@ async function startMenuFind(restaurant) {
     if (err.name !== 'ConditionalCheckFailedException') throw err;
     return { status: 'finding', checkedAt: finding.checkedAt };
   }
-  // A failed invoke leaves the menu at finding, which is retried after 5 min.
+  // A failed invoke leaves the menu at finding, which can be retried after 5 min.
   await lambda.send(new InvokeCommand({
     FunctionName: process.env.MENUS_FIND_FUNCTION_NAME,
     InvocationType: 'Event',
